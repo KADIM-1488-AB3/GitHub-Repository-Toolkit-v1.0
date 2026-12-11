@@ -10,49 +10,67 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: '1'
+
 jobs:
-  tests:
-    name: Тестування (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-2025
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    env:
-      PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      - name: Перевірка отриманої версії коду
-        run: git log -1 --format="%H %s"
-      - name: Встановлення Python
-        uses: actions/setup-python@v6
+      - name: Checkout revision
+        run: git rev-parse HEAD
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Встановлення віртуального дисплея (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth
-      - name: Встановлення залежностей
+      - name: Install dependencies
         run: python -m pip install -r requirements.txt
-      - name: Перевірка Python і Tkinter
-        run: python -c "import sys, platform, tkinter; print(sys.version); print(platform.platform()); print('Tk', tkinter.TkVersion)"
-      - name: Перевірка синтаксису
+      - name: Python and Tkinter
+        run: python -c "import sys, platform, tkinter; print(sys.version); print(platform.platform()); print(tkinter.TkVersion)"
+      - name: Compile
         run: python -m py_compile github_toolkit.py test_toolkit.py test_gui_smoke.py
-      - name: Модульні тести
+      - name: Unit tests
         run: python -m unittest -v test_toolkit
-      - name: Перевірка графічного інтерфейсу (Linux)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a python -m unittest -v test_gui_smoke
-      - name: Перевірка графічного інтерфейсу (Windows)
-        if: runner.os == 'Windows'
+      - name: GUI smoke test
         run: python -m unittest -v test_gui_smoke
-      - name: Реальний HTTPS-запит до GitHub API
+      - name: Live GitHub API HTTPS
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TOOLKIT_REPOSITORY: ${{ github.repository }}
-        run: python -c "import os, github_toolkit as g; repo=os.environ['TOOLKIT_REPOSITORY']; data=g.github_api(repo); assert data['full_name'].casefold()==repo.casefold(); assert data['default_branch']; print('GitHub API HTTPS: PASS')"
+        run: python -c "import os, github_toolkit as g; repo=os.environ['TOOLKIT_REPOSITORY']; data=g.github_api(repo); assert data['full_name'].casefold()==repo.casefold(); assert data['default_branch']; print('GitHub API HTTPS PASS')"
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Checkout revision
+        run: git rev-parse HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Python and Tkinter
+        run: python -c "import sys, platform, tkinter; print(sys.version); print(platform.platform()); print(tkinter.TkVersion)"
+      - name: Compile
+        run: python -m py_compile github_toolkit.py test_toolkit.py test_gui_smoke.py
+      - name: Unit tests
+        run: python -m unittest -v test_toolkit
+      - name: Virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth
+      - name: GUI smoke test
+        run: xvfb-run -a python -m unittest -v test_gui_smoke
+      - name: Live GitHub API HTTPS
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TOOLKIT_REPOSITORY: ${{ github.repository }}
+        run: python -c "import os, github_toolkit as g; repo=os.environ['TOOLKIT_REPOSITORY']; data=g.github_api(repo); assert data['full_name'].casefold()==repo.casefold(); assert data['default_branch']; print('GitHub API HTTPS PASS')"
