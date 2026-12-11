@@ -1,0 +1,65 @@
+name: Перевірка Python-застосунку
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Встановлення Tkinter та віртуального дисплея
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-venv xvfb xauth
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+      - name: Перевірка синтаксису та модульні тести
+        run: |
+          .venv/bin/python -m py_compile github_toolkit.py test_toolkit.py
+          .venv/bin/python -m unittest -v
+      - name: Перевірка графічного інтерфейсу
+        run: |
+          xvfb-run -a .venv/bin/python - <<'PY'
+          import github_toolkit as g
+          from unittest.mock import patch
+          import time
+          app = g.Toolkit()
+          try:
+              app.update()
+              assert len(app.action_buttons) == 40
+              app.repo.set('psf/requests')
+              with patch.object(g, 'api_result', return_value='Паспорт тестового репозиторію'):
+                  app.run(('Паспорт', '', 'api', 'info'))
+                  for _ in range(100):
+                      app.update()
+                      time.sleep(.02)
+                      if not app.busy:
+                          break
+                  assert not app.busy
+                  assert 'Паспорт тестового репозиторію' in app.output.get('1.0', 'end')
+          finally:
+              app.destroy()
+          PY
+      - name: Реальний HTTPS-запит до GitHub API
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TOOLKIT_REPOSITORY: ${{ github.repository }}
+        run: |
+          .venv/bin/python - <<'PY'
+          import os
+          import github_toolkit as g
+          repo = os.environ['TOOLKIT_REPOSITORY']
+          data = g.github_api(repo)
+          assert data['full_name'].casefold() == repo.casefold()
+          assert data['default_branch']
+          print('GitHub API HTTPS: PASS')
+          PY
